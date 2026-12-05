@@ -176,7 +176,8 @@ if (typeof module !== 'undefined' && module.exports) {
     addEvent: addEvent,
     removeEvent: removeEvent,
     splitEvents: splitEvents,
-    parseState: parseState
+    parseState: parseState,
+    parseStateInfo: parseStateInfo
   };
 }
 

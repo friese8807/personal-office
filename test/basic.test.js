@@ -154,6 +154,37 @@ test('저장 읽기: 옛 데이터·왕복·깨진 일정·id 겹침', () => {
   assert.doesNotThrow(() => parseState('{"version":1,"agencies":{},"events":5}'));
 });
 
+test('일정 보강: lossy 판정, 같은 시각 입력 순서, 상태 불변, id 겹침 없음', () => {
+  const { parseStateInfo } = tasks;
+  const old = '{"version":1,"nextId":3,"agencies":{"해양수산부":[{"id":1,"name":"예시 사업","tasks":[{"id":2,"title":"예시","done":false}]}],"국립해양조사원":[]}}';
+  const info = parseStateInfo(old);
+  assert.strictEqual(info.lossy, false);
+  assert.deepStrictEqual(info.state.events, []);
+  assert.strictEqual(info.state.agencies[MOF][0].name, '예시 사업');
+
+  let s = addProject(parseState(''), MOF, SAMPLE);
+  s = addTask(s, s.agencies[MOF][0].id, '예시 할 일');
+  s = addEvent(s, '2026-12-08', '예시 먼저', '10:00');
+  s = addEvent(s, '2026-12-08', '예시 나중', '10:00');
+  const snap = JSON.stringify(s);
+  const r = splitEvents(s, '2026-12-05');
+  assert.deepStrictEqual(r.upcoming.map(e => e.text), ['예시 먼저', '예시 나중']);
+  assert.strictEqual(JSON.stringify(s), snap);
+  const ids = [s.agencies[MOF][0].id, s.agencies[MOF][0].tasks[0].id, ...s.events.map(e => e.id)];
+  assert.strictEqual(new Set(ids).size, ids.length);
+  assert.strictEqual(parseStateInfo(JSON.stringify(s)).lossy, false);
+
+  const broken = JSON.parse(snap);
+  broken.events.push(null, { id: 77, date: '2026-12-11', text: 'x', time: '99:99' }, { date: '2026-12-11', text: 'x', time: '' }, { id: s.agencies[MOF][0].id, date: '2026-12-11', text: 'x', time: '' });
+  let b;
+  assert.doesNotThrow(() => { b = parseStateInfo(JSON.stringify(broken)); });
+  assert.strictEqual(b.lossy, true);
+  assert.strictEqual(b.state.events.length, 2);
+  assert.strictEqual(b.state.agencies[MOF][0].tasks.length, 1);
+  const notArr = parseStateInfo('{"version":1,"agencies":{"해양수산부":[],"국립해양조사원":[]},"events":5}');
+  assert.strictEqual(notArr.lossy, true);
+});
+
 test('소스에 fetch, XMLHttpRequest, 외부 script 가 없다', () => {
   for (const file of ['index.html', 'tasks.js']) {
     const src = fs.readFileSync(path.join(root, file), 'utf8');
