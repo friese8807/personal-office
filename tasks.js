@@ -152,6 +152,7 @@ if (typeof document !== 'undefined') {
     // 항상 저장소의 최신 내용에 변경을 적용한다(다른 탭이 추가한 항목을 덮어쓰지 않도록).
     function update(change) {
       state = change(load());
+      pushRemote();
       try {
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
         if (notice.textContent.indexOf('저장하지 못') === 0) showNotice('');
@@ -251,8 +252,69 @@ if (typeof document !== 'undefined') {
       }
     }
 
+    // 여러 기기에서 같이 보기: Claude 화면 안에서 열면 서이사님 계정의 비공개 저장칸에 함께 저장한다.
+    // (Claude 밖에서 열거나 저장칸을 못 쓰면 지금처럼 이 브라우저에만 저장)
+    var remote = null;
+    var syncLine = el('p', 'sync', '이 기기에만 저장 중');
+    root.parentNode.insertBefore(syncLine, root);
+
+    // 저장은 한 번에 하나씩: 저장 중에 또 바뀌면 끝난 뒤 마지막 내용만 한 번 더 보낸다.
+    var saving = false, again = false;
+    function pushRemote() {
+      if (!remote) return;
+      if (saving) { again = true; return; }
+      saving = true;
+      remote.set({ json: JSON.stringify(state), at: Date.now() }).then(function () {
+        syncLine.textContent = '여러 기기에서 같이 보는 중 · 저장됨';
+      }, function () {
+        syncLine.textContent = '이 기기에는 저장했지만 다른 기기로는 아직 못 보냈습니다. 다음에 고치면 다시 보냅니다.';
+      }).then(function () {
+        saving = false;
+        if (again) { again = false; pushRemote(); }
+      });
+    }
+
+    function startSync() {
+      var c = window.claude;
+      if (!c || typeof c.use !== 'function') return;
+      Promise.all([c.use('db'), c.use('user')]).then(function (got) {
+        var db = got[0], user = got[1];
+        if (!db || !user) return null;
+        return user.id().then(function (id) {
+          if (!id) return;
+          var ref = db.doc('data/users/' + id + '/office-tasks');
+          var decided = false;
+          var timer = setTimeout(function () { syncLine.textContent = '다른 기기와 연결이 늦어 이 기기에만 저장 중'; }, 10000);
+          ref.onSnapshot(function (snap) {
+            var meta = snap.metadata || {};
+            if (meta.hasPendingWrites) return;          // 방금 내가 보낸 것: 이미 화면에 있음
+            var data = snap.exists ? snap.data() : null;
+            if (data && typeof data.json === 'string') {
+              state = parseStateInfo(data.json).state;
+              try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+              render();
+            }
+            if (meta.fromCache) return;                  // 확인된 답을 기다린다
+            clearTimeout(timer);
+            if (!decided) {
+              decided = true;
+              remote = ref;
+              // 저장칸이 비어 있으면 이 기기에 적어 둔 것을 처음 한 번 올려 둔다
+              if (!data) { state = load(); if (JSON.stringify(state) !== JSON.stringify(emptyState())) pushRemote(); }
+            }
+            syncLine.textContent = '여러 기기에서 같이 보는 중';
+          }, function () {
+            clearTimeout(timer);
+            remote = null;
+            syncLine.textContent = '다른 기기와 연결하지 못해 이 기기에만 저장 중';
+          });
+        });
+      }).catch(function () {});
+    }
+
     state = load();
     render();
+    startSync();
 
     // 다른 탭에서 바뀌면 최신 내용을 다시 읽어 보여 준다.
     window.addEventListener('storage', function (ev) {
