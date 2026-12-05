@@ -102,6 +102,58 @@ test('입력으로 준 상태 객체는 바뀌지 않는다', () => {
   assert.strictEqual(JSON.stringify(s), snap);
 });
 
+const { addEvent, removeEvent, splitEvents } = tasks;
+const { toDateKey } = require('../date.js');
+
+test('toDateKey: 로컬 날짜 YYYY-MM-DD', () => {
+  assert.strictEqual(toDateKey(new Date(2026, 0, 5, 0, 30)), '2026-01-05');
+  assert.strictEqual(toDateKey(new Date(2026, 11, 31, 23, 59)), '2026-12-31');
+});
+
+test('일정 추가: 날짜·내용 필수, 시간 선택, 잘못된 형식 거부', () => {
+  const base = parseState('');
+  const ok = addEvent(base, '2026-12-10', '예시 보고회', '');
+  assert.strictEqual(ok.events.length, 1);
+  assert.strictEqual(addEvent(base, '2026-12-10', '예시 현장 조사', '09:30').events[0].time, '09:30');
+  for (const [d, t, tm] of [['', 'x', ''], ['2026-12-10', '  ', ''], ['2026-02-30', 'x', ''], ['2026/12/10', 'x', ''], ['2026-12-10', 'x', '25:00'], ['2026-12-10', 'x', '9:00']]) {
+    assert.deepStrictEqual(addEvent(base, d, t, tm), base, [d, t, tm].join('|'));
+  }
+  const snap = JSON.stringify(ok);
+  removeEvent(ok, ok.events[0].id);
+  assert.strictEqual(JSON.stringify(ok), snap);
+  assert.strictEqual(removeEvent(ok, ok.events[0].id).events.length, 0);
+});
+
+test('일정 나누기와 정렬', () => {
+  let s = parseState('');
+  s = addEvent(s, '2026-12-08', '예시 C', '10:00');
+  s = addEvent(s, '2026-12-08', '예시 B', '');
+  s = addEvent(s, '2026-12-08', '예시 D', '10:00');
+  s = addEvent(s, '2026-12-05', '예시 오늘', '');
+  s = addEvent(s, '2026-12-01', '예시 지난1', '');
+  s = addEvent(s, '2026-12-04', '예시 지난2', '');
+  const r = splitEvents(s, '2026-12-05');
+  assert.deepStrictEqual(r.upcoming.map(e => e.text), ['예시 B', '예시 C', '예시 D']);
+  assert.deepStrictEqual(r.today.map(e => e.text), ['예시 오늘']);
+  assert.deepStrictEqual(r.past.map(e => e.text), ['예시 지난2', '예시 지난1']);
+});
+
+test('저장 읽기: 옛 데이터·왕복·깨진 일정·id 겹침', () => {
+  const old = '{"version":1,"nextId":3,"agencies":{"해양수산부":[{"id":1,"name":"예시 사업","tasks":[{"id":2,"title":"예시","done":false}]}],"국립해양조사원":[]}}';
+  const s0 = parseState(old);
+  assert.deepStrictEqual(s0.events, []);
+  assert.strictEqual(s0.agencies[MOF][0].tasks.length, 1);
+  const s1 = addEvent(s0, '2026-12-10', '예시 보고회', '14:00');
+  assert.deepStrictEqual(parseState(JSON.stringify(s1)).events, s1.events);
+  assert.strictEqual(new Set([1, 2, s1.events[0].id]).size, 3);
+  const broken = JSON.parse(JSON.stringify(s1));
+  broken.events.push({ id: 1, date: '2026-12-11', text: 'x', time: '' }, { id: 9, date: '2026-02-30', text: 'x', time: '' }, null);
+  const r = parseState(JSON.stringify(broken));
+  assert.strictEqual(r.events.length, 1);
+  assert.strictEqual(r.agencies[MOF].length, 1);
+  assert.doesNotThrow(() => parseState('{"version":1,"agencies":{},"events":5}'));
+});
+
 test('소스에 fetch, XMLHttpRequest, 외부 script 가 없다', () => {
   for (const file of ['index.html', 'tasks.js']) {
     const src = fs.readFileSync(path.join(root, file), 'utf8');

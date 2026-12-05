@@ -2,7 +2,7 @@ var AGENCIES = ['해양수산부', '국립해양조사원'];
 var STORAGE_KEY = 'personal-office-tasks';
 
 function emptyState() {
-  return { version: 1, nextId: 1, agencies: { '해양수산부': [], '국립해양조사원': [] } };
+  return { version: 1, nextId: 1, agencies: { '해양수산부': [], '국립해양조사원': [] }, events: [] };
 }
 
 function cloneState(state) {
@@ -60,6 +60,54 @@ function removeTask(state, projectId, taskId) {
   return next;
 }
 
+function isValidDate(str) {
+  var m = typeof str === 'string' && /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
+  if (!m) return false;
+  var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
+}
+
+function isValidTime(str) {
+  return typeof str === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(str);
+}
+
+function addEvent(state, date, text, time) {
+  var next = cloneState(state);
+  var clean = cleanText(text);
+  var d = cleanText(date);
+  var t = cleanText(time);
+  if (!clean || !isValidDate(d) || (t && !isValidTime(t))) return next;
+  if (!Array.isArray(next.events)) next.events = [];
+  next.events.push({ id: next.nextId, date: d, text: clean, time: t });
+  next.nextId += 1;
+  return next;
+}
+
+function removeEvent(state, eventId) {
+  var next = cloneState(state);
+  next.events = (next.events || []).filter(function (e) { return e.id !== eventId; });
+  return next;
+}
+
+function compareEvents(a, b) {
+  if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+  if (a.time !== b.time) return a.time < b.time ? -1 : 1; // 빈 시간('')이 먼저 온다
+  return a.id - b.id;
+}
+
+// 오늘 이후 / 오늘 / 지난 일정으로 나눈다. todayStr 은 'YYYY-MM-DD'.
+function splitEvents(state, todayStr) {
+  var list = (state.events || []).slice().sort(compareEvents);
+  var out = { upcoming: [], today: [], past: [] };
+  list.forEach(function (e) {
+    if (e.date === todayStr) out.today.push(e);
+    else if (e.date > todayStr) out.upcoming.push(e);
+    else out.past.push(e);
+  });
+  out.past.reverse(); // 가까운 지난 일정이 먼저
+  return out;
+}
+
 // 저장 문자열을 읽는다. 항목 하나가 이상해도 나머지는 살리고, 버린 것이 있으면 lossy 로 알린다.
 function parseStateInfo(text) {
   var lossy = false;
@@ -72,7 +120,7 @@ function parseStateInfo(text) {
   if (!data || typeof data !== 'object' || data.version !== 1 || !data.agencies || typeof data.agencies !== 'object') {
     return { state: emptyState(), lossy: true };
   }
-  var result = { version: 1, nextId: 1, agencies: {} };
+  var result = { version: 1, nextId: 1, agencies: {}, events: [] };
   var seen = {};
   var maxId = 0;
   for (var i = 0; i < AGENCIES.length; i++) {
@@ -95,6 +143,20 @@ function parseStateInfo(text) {
       result.agencies[AGENCIES[i]].push({ id: p.id, name: p.name, tasks: tasks });
     }
   }
+  if (data.events !== undefined) {
+    if (!Array.isArray(data.events)) {
+      lossy = true;
+    } else {
+      for (var m = 0; m < data.events.length; m++) {
+        var ev = data.events[m];
+        var timeOk = ev && typeof ev.time === 'string' && (ev.time === '' || isValidTime(ev.time));
+        if (!ev || typeof ev.id !== 'number' || !isFinite(ev.id) || !isValidDate(ev.date) || typeof ev.text !== 'string' || !timeOk || seen[ev.id]) { lossy = true; continue; }
+        seen[ev.id] = true;
+        if (ev.id > maxId) maxId = ev.id;
+        result.events.push({ id: ev.id, date: ev.date, text: ev.text, time: ev.time });
+      }
+    }
+  }
   var stored = typeof data.nextId === 'number' && isFinite(data.nextId) ? data.nextId : 1;
   if (stored < 1) lossy = true;
   result.nextId = Math.max(stored, maxId + 1, 1);
@@ -111,6 +173,9 @@ if (typeof module !== 'undefined' && module.exports) {
     addTask: addTask,
     toggleTask: toggleTask,
     removeTask: removeTask,
+    addEvent: addEvent,
+    removeEvent: removeEvent,
+    splitEvents: splitEvents,
     parseState: parseState
   };
 }
@@ -219,6 +284,87 @@ if (typeof document !== 'undefined') {
       return card;
     }
 
+    // 일정 칸: #agencies 밖의 #schedule 에 그린다(사업 칸을 비울 때 입력 중인 글이 사라지지 않게).
+    function renderSchedule() {
+      var box = document.getElementById('schedule');
+      if (!box) return;
+      var drafts = {};
+      var focusKey = null;
+      var old = box.querySelectorAll('input[data-key]');
+      for (var i = 0; i < old.length; i++) {
+        drafts[old[i].getAttribute('data-key')] = old[i].value;
+        if (old[i] === document.activeElement) focusKey = old[i].getAttribute('data-key');
+      }
+      var oldDet = box.querySelector('details.past-events');
+      var pastOpen = !!(oldDet && oldDet.open);
+      box.textContent = '';
+      var parts = splitEvents(state, toDateKey(new Date())); // 그릴 때마다 오늘을 새로 구한다
+      box.appendChild(el('h2', '', '일정'));
+
+      function eventItem(e, cls) {
+        var li = el('li', 'event' + cls);
+        li.appendChild(el('span', 'event-when', e.date + (e.time ? ' ' + e.time : '')));
+        li.appendChild(el('span', 'event-text', e.text));
+        var del = el('button', 'del', '삭제');
+        del.type = 'button';
+        del.addEventListener('click', function () {
+          update(function (s) { return removeEvent(s, e.id); });
+        });
+        li.appendChild(del);
+        return li;
+      }
+
+      if (!parts.today.length && !parts.upcoming.length) {
+        box.appendChild(el('p', 'empty', '다가오는 일정이 없습니다.'));
+      } else {
+        var ul = el('ul', 'event-list');
+        parts.today.forEach(function (e) { ul.appendChild(eventItem(e, ' today')); });
+        parts.upcoming.forEach(function (e) { ul.appendChild(eventItem(e, '')); });
+        box.appendChild(ul);
+      }
+
+      var form = el('form', 'add-row event-form');
+      var dateIn = el('input');
+      dateIn.type = 'date';
+      dateIn.setAttribute('data-key', 'e:date');
+      dateIn.setAttribute('aria-label', '날짜');
+      var textIn = el('input');
+      textIn.type = 'text';
+      textIn.placeholder = '일정 내용 (예: 예시 보고회)';
+      textIn.setAttribute('data-key', 'e:text');
+      var timeIn = el('input');
+      timeIn.type = 'time';
+      timeIn.setAttribute('data-key', 'e:time');
+      timeIn.setAttribute('aria-label', '시간(선택)');
+      var btn = el('button', '', '일정 추가');
+      btn.type = 'submit';
+      [dateIn, textIn, timeIn, btn].forEach(function (n) { form.appendChild(n); });
+      form.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var d = dateIn.value, t = textIn.value, tm = timeIn.value;
+        if (!cleanText(t) || !isValidDate(d)) return; // 날짜·내용이 비면 추가하지 않고 쓰던 글을 둔다
+        dateIn.value = ''; textIn.value = ''; timeIn.value = '';
+        update(function (s) { return addEvent(s, d, t, tm); });
+      });
+      box.appendChild(form);
+
+      if (parts.past.length) {
+        var det = el('details', 'past-events');
+        det.open = pastOpen;
+        det.appendChild(el('summary', '', '지난 일정 (' + parts.past.length + '개)'));
+        var pul = el('ul', 'event-list');
+        parts.past.forEach(function (e) { pul.appendChild(eventItem(e, ' past')); });
+        det.appendChild(pul);
+        box.appendChild(det);
+      }
+
+      ['e:date', 'e:text', 'e:time'].forEach(function (key) {
+        var node = box.querySelector('input[data-key="' + key + '"]');
+        if (node && drafts[key]) node.value = drafts[key];
+        if (node && key === focusKey) node.focus();
+      });
+    }
+
     function render() {
       // 다시 그리기 전에 다른 입력칸에 쓰던 글과 포커스를 기억해 둔다.
       var drafts = {};
@@ -250,6 +396,7 @@ if (typeof document !== 'undefined') {
         if (drafts[key]) fresh[j].value = drafts[key];
         if (key === focusKey) fresh[j].focus();
       }
+      renderSchedule();
     }
 
     // 여러 기기에서 같이 보기: Claude 화면 안에서 열면 서이사님 계정의 비공개 저장칸에 함께 저장한다.

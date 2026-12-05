@@ -19,3 +19,18 @@ h1 { font-size: 2rem; margin: 0 0 8px; }
 .add-row input[type="text"] { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid #c3c9d4; border-radius: 6px; font: inherit; }
 .add-row button, .task .del { padding: 6px 10px; border: 1px solid #c3c9d4; border-radius: 6px; background: #fff; color: #1d2430; font: inherit; cursor: pointer; }
 .sync { font-size: 0.85rem; color: #5a6475; margin: 4px 0 0; }
+#schedule { margin-top: 20px; }
+#schedule h2 { font-size: 1.3rem; margin: 0 0 12px; padding-bottom: 6px; border-bottom: 2px solid #d5dae3; }
+.event-list { list-style: none; margin: 0 0 8px; padding: 0; }
+.event { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; background: #fff; border: 1px solid #d5dae3; border-radius: 6px; margin-bottom: 6px; }
+.event .event-when { color: #5a6475; font-size: 0.9rem; white-space: nowrap; }
+.event .event-text { flex: 1; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+.event .del { flex-shrink: 0; padding: 4px 10px; border: 1px solid #c3c9d4; border-radius: 6px; background: #fff; color: #1d2430; font: inherit; font-size: 0.85rem; cursor: pointer; }
+.event.today { background: #fff6d6; border-color: #e0b94a; font-weight: 700; }
+.event.today .event-when { color: #1d2430; }
+.event.past { color: #8a93a3; }
+.past-events { margin-top: 8px; }
+.past-events summary { cursor: pointer; color: #5a6475; margin-bottom: 6px; }
+.event-form { flex-wrap: wrap; }
+.add-row input[type="date"], .add-row input[type="time"] { padding: 6px 8px; border: 1px solid #c3c9d4; border-radius: 6px; font: inherit; }
+.event-form input[type="text"] { flex: 1 1 160px; }
