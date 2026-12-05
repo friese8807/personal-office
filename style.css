@@ -1,0 +1,4 @@
+body { margin: 0; font-family: system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif; background: #f6f7f9; color: #1d2430; }
+main { max-width: 720px; margin: 64px auto; padding: 0 20px; }
+h1 { font-size: 2rem; margin: 0 0 8px; }
+.sub { color: #5a6475; }
