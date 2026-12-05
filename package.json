@@ -4,7 +4,7 @@
   "private": true,
   "description": "개인 사무실",
   "scripts": {
-    "test": "node --test",
+    "test": "node --test --test-reporter=spec",
     "start": "python3 -m http.server 8080"
   }
 }
